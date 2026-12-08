@@ -66,7 +66,7 @@
     return '<span class="ptotal">รวมแผน ฿' + fmt(planned) + ' / เดือน<small>จ่ายแล้ว ฿' + fmt(paid) + '</small></span>';
   }
 
-  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, planTotalHtml: planTotalHtml };
+  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, planTotalHtml: planTotalHtml, editFormButtons: function (t) { return editFormButtons(t); } };
   window.App = App;
   if (typeof document === 'undefined') return;
 
@@ -154,7 +154,11 @@
       '<div class="two"><input id="eAmount" type="number" inputmode="decimal" step="0.01" value="' + t.amount + '">' +
       '<select id="eAcc">' + opts(S.data.accounts.map(function (a) { return a.name; }), t.account) + '</select></div>' +
       '<select id="eCat">' + opts(cats, t.category) + '</select>' +
-      '<div class="btns"><button class="btn pri" data-act="save">บันทึก</button><button class="btn del" data-act="del">ลบ</button><button class="btn" data-act="close">ปิด</button></div></div>';
+      editFormButtons(t) + '</div>';
+  }
+  function editFormButtons(t) {
+    return (t.hasSlip ? '<button class="btn slipbtn" data-act="slip"><i class="ti ti-receipt"></i> ดูสลิป</button>' : '') +
+      '<div class="btns"><button class="btn pri" data-act="save">บันทึก</button><button class="btn del" data-act="del">ลบ</button><button class="btn" data-act="close">ปิด</button></div>';
   }
 
   function viewCats() {
@@ -269,6 +273,22 @@
     var act = el.dataset.act, val = function (id) { var x = $(id); return x ? x.value.trim() : ''; };
     if (act === 'open') { S.editId = S.editId === el.dataset.id ? null : el.dataset.id; return render(); }
     if (act === 'close') { S.editId = null; return render(); }
+    if (act === 'slip') {
+      if (demo) return toast('โหมดตัวอย่าง: ไม่มีรูปสลิปจริง');
+      toast('กำลังโหลดสลิป…');
+      return post('slip', { id: S.editId }).then(function (r) {
+        if (!r.ok) return;
+        var box = document.createElement('div');
+        box.className = 'slipview';
+        var img = document.createElement('img');
+        img.src = 'data:' + r.mime + ';base64,' + r.data; img.alt = 'สลิป';
+        var x = document.createElement('button');
+        x.className = 'glass round'; x.setAttribute('aria-label', 'ปิด'); x.innerHTML = '<i class="ti ti-x"></i>';
+        box.appendChild(img); box.appendChild(x);
+        box.addEventListener('click', function () { box.remove(); });
+        document.body.appendChild(box);
+      });
+    }
     if (act === 'save') {
       return post('updateTxn', { id: S.editId, patch: { item: val('eItem'), amount: Number(val('eAmount')), account: val('eAcc'), category: val('eCat') } })
         .then(function (r) { if (r.ok) { toast('บันทึกแล้ว'); S.editId = null; load(); } });
@@ -383,7 +403,7 @@
     var t = function (id, at, dir, item, cat, amt, acc, src) { return { id: id, at: at, direction: dir, item: item, category: cat, amount: amt, account: acc, source: src }; };
     return {
       ok: true, totalIn: 18500, totalOut: 6050, balances: { 'เงินสด': 2450, 'กสิกร': 10000 },
-      days: [{ day: today, net: -365, items: [t('T5', today + 9e6, 'out', 'กาแฟ', 'อาหาร', 65, 'เงินสด', 'text'), t('T4', today + 8e6, 'out', 'นมผง', 'ของใช้ลูก', 180, 'กสิกร', 'slip'), t('T3', today + 7e6, 'out', 'ข้าวกลางวัน', 'อาหาร', 120, 'เงินสด', 'voice')] },
+      days: [{ day: today, net: -365, items: [t('T5', today + 9e6, 'out', 'กาแฟ', 'อาหาร', 65, 'เงินสด', 'text'), Object.assign(t('T4', today + 8e6, 'out', 'นมผง', 'ของใช้ลูก', 180, 'กสิกร', 'slip'), { hasSlip: true }), t('T3', today + 7e6, 'out', 'ข้าวกลางวัน', 'อาหาร', 120, 'เงินสด', 'voice')] },
         { day: y, net: 500, items: [t('T2', y + 6e6, 'in', 'ค่าขายของ', 'ขายของ', 500, 'กสิกร', 'text')] }],
       catPlan: { planTotal: 11500, actualTotal: 6050, rows: [{ name: 'ค่าบ้าน', actual: 5000, planned: 5000 }, { name: 'บิล/ค่าน้ำไฟเน็ต', actual: 1210, planned: 1500 }, { name: 'เดินทาง/น้ำมัน', actual: 605, planned: 5000 }, { name: 'อาหาร', actual: 2420, planned: 0 }, { name: 'ของใช้ลูก', actual: 1815, planned: 0 }] },
       byCategory: [{ name: 'อาหาร', icon: 'tools-kitchen-2', color: '#B8582A', amount: 2420, pct: 40 }, { name: 'ของใช้ลูก', icon: 'baby-carriage', color: '#2F6F8F', amount: 1815, pct: 30 }, { name: 'บิล/ค่าน้ำไฟเน็ต', icon: 'bolt', color: '#4F6A85', amount: 1210, pct: 20 }, { name: 'เดินทาง/น้ำมัน', icon: 'car', color: '#B5524A', amount: 605, pct: 10 }],
