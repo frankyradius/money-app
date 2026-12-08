@@ -57,3 +57,7 @@ main{padding-bottom:84px}
 .amt{text-align:right;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text)}
 .chk input{width:18px;height:18px}
+.slipbtn{width:100%;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:6px}
+.slipview{position:fixed;inset:0;background:rgba(10,20,25,.88);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
+.slipview img{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+.slipview button{position:absolute;top:14px;right:14px}
