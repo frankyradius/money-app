@@ -3,6 +3,7 @@
   var TZ = 7 * 3600 * 1000, DAY = 86400000;
   var MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
   var WD = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  var TH_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   var SRC_ICON = { slip: 'receipt', voice: 'microphone', text: 'keyboard', adjust: 'adjustments' };
   var SRC_NAME = { slip: 'สลิป', voice: 'เสียง', text: 'พิมพ์', adjust: 'ปรับยอด' };
   var ICONS = [['tools-kitchen-2', 'อาหาร'], ['coffee', 'กาแฟ'], ['baby-carriage', 'รถเข็นเด็ก'], ['baby-bottle', 'ขวดนม'], ['bolt', 'ไฟฟ้า'], ['wifi', 'อินเทอร์เน็ต'], ['home', 'บ้าน'], ['car', 'รถ'], ['gas-station', 'ปั๊มน้ำมัน'], ['basket', 'ตะกร้า'], ['heartbeat', 'สุขภาพ'], ['pill', 'ยา'], ['school', 'เรียน'], ['gift', 'ของขวัญ'], ['shirt', 'เสื้อผ้า'], ['device-mobile', 'มือถือ'], ['paw', 'สัตว์เลี้ยง'], ['plane', 'เที่ยว'], ['cash', 'เงินสด'], ['coin', 'เหรียญ'], ['pig-money', 'ออมสิน'], ['tag', 'ป้าย'], ['dots', 'อื่น ๆ']];
@@ -39,7 +40,14 @@
   }
 
   /** Spending vs plan per category (หน้าหมวด). look(name) gives {icon, color}. */
-  function catPlanHtml(cp, look) {
+  /** One category's spending in the month, newest first (for tapping a category). */
+  function catItems(days, name) {
+    var out = [];
+    (days || []).forEach(function (d) { (d.items || []).forEach(function (t) { if (t.direction === 'out' && t.category === name) out.push(t); }); });
+    return out.sort(function (a, b) { return b.at - a.at; });
+  }
+
+  function catPlanHtml(cp, look, expand) {
     var rows = (cp && cp.rows) || [];
     var planned = rows.filter(function (r) { return r.planned > 0; }), extra = rows.filter(function (r) { return !r.planned && r.actual > 0; });
     if (!planned.length && !extra.length) return '';
@@ -48,9 +56,9 @@
       var w = r.planned > 0 ? Math.min(100, r.actual * 100 / r.planned) : 100;
       var note = !r.planned ? '' : over ? '<span class="exp">เกินแผน ' + fmt(r.actual - r.planned) + '</span>'
         : r.actual > 0 ? '<span class="sub">เหลือ ' + fmt(r.planned - r.actual) + '</span>' : '<span class="sub">ยังไม่ได้จ่าย</span>';
-      return '<div class="row">' + icon(c) + '<div class="name"><div>' + esc(r.name) + '</div>' +
+      return '<button class="row" data-act="cat" data-cat="plan:' + esc(r.name) + '">' + icon(c) + '<div class="name"><div>' + esc(r.name) + '</div>' +
         '<div class="bar"><i style="width:' + w + '%;background:' + (over ? 'var(--over)' : c.color) + '"></i></div>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div>' +
-        '<span class="amt">' + fmt(r.actual) + (r.planned > 0 ? '<span class="sub"> / ' + fmt(r.planned) + '</span>' : '') + '</span></div>';
+        '<span class="amt">' + fmt(r.actual) + (r.planned > 0 ? '<span class="sub"> / ' + fmt(r.planned) + '</span>' : '') + '</span></button>' + (expand ? expand(r.name) : '');
     };
     var used = cp.planTotal ? Math.round(cp.actualTotal * 100 / cp.planTotal) : 0;
     var extraSum = extra.reduce(function (s, r) { return s + r.actual; }, 0);
@@ -66,7 +74,7 @@
     return '<span class="ptotal">รวมแผน ฿' + fmt(planned) + ' / เดือน<small>จ่ายแล้ว ฿' + fmt(paid) + '</small></span>';
   }
 
-  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, planTotalHtml: planTotalHtml, editFormButtons: function (t) { return editFormButtons(t); } };
+  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, catItems: catItems, planTotalHtml: planTotalHtml, editFormButtons: function (t) { return editFormButtons(t); } };
   window.App = App;
   if (typeof document === 'undefined') return;
 
@@ -163,16 +171,28 @@
 
   function viewCats() {
     var d = S.data, list = d.byCategory;
-    var cmp = catPlanHtml(d.catPlan, function (n) { return catOf(n, 'out'); });
+    var cmp = catPlanHtml(d.catPlan, function (n) { return catOf(n, 'out'); }, function (n) { return S.openCat === 'plan:' + n ? catListHtml(n) : ''; });
     if (!list.length) return '<p class="empty">เดือนนี้ยังไม่มีรายจ่าย</p>' + cmp;
     var arcs = donutArcs(list, 40);
     var svg = '<svg width="190" height="190" viewBox="0 0 120 120"><g transform="rotate(-90 60 60)" fill="none" stroke-width="15">' +
       arcs.map(function (a) { return '<circle cx="60" cy="60" r="40" stroke="' + a.color + '" stroke-dasharray="' + a.dasharray + '" stroke-dashoffset="' + a.dashoffset + '"/>'; }).join('') +
       '</g><text x="60" y="56" text-anchor="middle" font-size="8" fill="#7A6E62">รายจ่าย</text><text x="60" y="70" text-anchor="middle" font-size="12" font-weight="600" fill="#2A2420">฿' + fmt(d.totalOut) + '</text></svg>';
     return '<div class="donut">' + svg + '</div>' + list.map(function (c) {
-      return '<div class="row">' + icon(c) + '<div class="name"><div>' + esc(c.name) + ' <span class="sub">' + c.pct + '%</span></div>' +
-        '<div class="bar"><i style="width:' + c.pct + '%;background:' + c.color + '"></i></div></div><span>' + fmt(c.amount) + '</span></div>';
+      return '<button class="row" data-act="cat" data-cat="top:' + esc(c.name) + '">' + icon(c) + '<div class="name"><div>' + esc(c.name) + ' <span class="sub">' + c.pct + '%</span></div>' +
+        '<div class="bar"><i style="width:' + c.pct + '%;background:' + c.color + '"></i></div></div><span>' + fmt(c.amount) + '</span></button>' +
+        (S.openCat === 'top:' + c.name ? catListHtml(c.name) : '');
     }).join('') + cmp;
+  }
+
+  function catListHtml(name) {
+    var items = catItems(S.data.days, name);
+    if (!items.length) return '<div class="catlist"><p class="sub">ไม่มีรายจ่ายในหมวดนี้เดือนนี้</p></div>';
+    return '<div class="catlist">' + items.map(function (t) {
+      var dt = local(t.at);
+      return '<button class="row sm" data-act="open" data-id="' + esc(t.id) + '"><span class="dt">' + dt.getUTCDate() + ' ' + TH_MONTHS_SHORT[dt.getUTCMonth()] + '</span>' +
+        '<div class="name"><div>' + esc(t.item) + '</div><div class="sub">' + esc(t.account) + '</div></div><span>' + fmt(t.amount) + '</span></button>' +
+        (S.editId === t.id ? editForm(t) : '');
+    }).join('') + '<div class="catsum sub">รวม ' + items.length + ' รายการ</div></div>';
   }
 
   function planRow(p) {
@@ -271,6 +291,7 @@
   $('view').addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-act]'); if (!el) return;
     var act = el.dataset.act, val = function (id) { var x = $(id); return x ? x.value.trim() : ''; };
+    if (act === 'cat') { S.openCat = S.openCat === el.dataset.cat ? null : el.dataset.cat; S.editId = null; return render(); }
     if (act === 'open') { S.editId = S.editId === el.dataset.id ? null : el.dataset.id; return render(); }
     if (act === 'close') { S.editId = null; return render(); }
     if (act === 'slip') {
