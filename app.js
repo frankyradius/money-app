@@ -40,6 +40,31 @@
   }
 
   /** Spending vs plan per category (หน้าหมวด). look(name) gives {icon, color}. */
+  /** The month seen from one account (header picker): its entries only; totals and categories leave out transfers and balance adjustments, like the server. */
+  function forAccount(d, acc) {
+    if (!acc || !d) return d;
+    var skip = function (t) { return t.category === 'โอนระหว่างบัญชี' || t.category === 'ปรับยอด'; };
+    var totalIn = 0, totalOut = 0, sums = {}, look = {};
+    (d.byCategory || []).forEach(function (c) { look[c.name] = c; });
+    var days = (d.days || []).map(function (day) {
+      var items = (day.items || []).filter(function (t) { return t.account === acc; }), net = 0;
+      items.forEach(function (t) {
+        if (skip(t)) return;
+        net += (t.direction === 'in' ? 1 : -1) * Number(t.amount);
+        if (t.direction === 'in') totalIn += Number(t.amount);
+        else { totalOut += Number(t.amount); sums[t.category] = (sums[t.category] || 0) + Number(t.amount); }
+      });
+      return { day: day.day, net: Math.round(net * 100) / 100, items: items };
+    }).filter(function (day) { return day.items.length; });
+    var names = Object.keys(sums).sort(function (a, b) { return sums[b] - sums[a]; });
+    var byCategory = names.map(function (n) {
+      var c = look[n] || catOf(n, 'out');
+      return { name: n, icon: c.icon, color: c.color, amount: Math.round(sums[n] * 100) / 100, pct: totalOut ? Math.round(sums[n] * 100 / totalOut) : 0 };
+    });
+    return Object.assign({}, d, { days: days, totalIn: Math.round(totalIn * 100) / 100, totalOut: Math.round(totalOut * 100) / 100, byCategory: byCategory });
+  }
+  function V() { return forAccount(S.data, S.acc); }
+
   /** One category's spending in the month, newest first (for tapping a category). */
   function catItems(days, name) {
     var out = [];
@@ -62,7 +87,7 @@
     };
     var used = cp.planTotal ? Math.round(cp.actualTotal * 100 / cp.planTotal) : 0;
     var extraSum = extra.reduce(function (s, r) { return s + r.actual; }, 0);
-    return '<div class="card"><h3>เทียบกับแผน <span class="sub">จ่ายจริง ฿' + fmt(cp.actualTotal) + ' จากแผน ฿' + fmt(cp.planTotal) +
+    return '<div class="card"><h3>เทียบกับแผน <span class="sub">' + (cp.note ? esc(cp.note) + ' · ' : '') + 'จ่ายจริง ฿' + fmt(cp.actualTotal) + ' จากแผน ฿' + fmt(cp.planTotal) +
       (cp.planTotal ? ' (ใช้ไป ' + used + '%)' : '') + '</span></h3>' + planned.map(row).join('') +
       (extra.length ? '<div class="grp">จ่ายนอกแผน <span class="sub">หมวดที่ไม่มีในแผน · รวม ' + fmt(extraSum) + '</span></div>' + extra.map(row).join('') : '') + '</div>';
   }
@@ -74,7 +99,7 @@
     return '<span class="ptotal">รวมแผน ฿' + fmt(planned) + ' / เดือน<small>จ่ายแล้ว ฿' + fmt(paid) + '</small></span>';
   }
 
-  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, catItems: catItems, planTotalHtml: planTotalHtml, editFormButtons: function (t) { return editFormButtons(t); } };
+  var App = { esc: esc, fmt: fmt, dayLabel: dayLabel, monthShift: monthShift, monthLabel: monthLabel, donutArcs: donutArcs, catPlanHtml: catPlanHtml, catItems: catItems, forAccount: forAccount, planTotalHtml: planTotalHtml, editFormButtons: function (t) { return editFormButtons(t); } };
   window.App = App;
   if (typeof document === 'undefined') return;
 
@@ -140,7 +165,7 @@
   }
 
   function viewList() {
-    var d = S.data, h = '<div class="totals"><span class="inc">รับ +' + fmt(d.totalIn) + '</span><span class="exp">จ่าย -' + fmt(d.totalOut) + '</span></div>';
+    var d = V(), h = '<div class="totals"><span class="inc">รับ +' + fmt(d.totalIn) + '</span><span class="exp">จ่าย -' + fmt(d.totalOut) + '</span></div>';
     if (!d.days.length) return h + '<p class="empty">เดือนนี้ยังไม่มีรายการ<br>ส่งสลิป พิมพ์ หรือพูดในแชตบอทได้เลย</p>';
     d.days.forEach(function (day) {
       h += '<div class="dayh"><span class="num">' + local(day.day).getUTCDate() + '</span><span class="lbl">' + dayLabel(day.day, Date.now()) + '</span><span class="sum">' + money(Math.abs(day.net), day.net >= 0 ? 'in' : 'out') + '</span></div>';
@@ -170,8 +195,8 @@
   }
 
   function viewCats() {
-    var d = S.data, list = d.byCategory;
-    var cmp = catPlanHtml(d.catPlan, function (n) { return catOf(n, 'out'); }, function (n) { return S.openCat === 'plan:' + n ? catListHtml(n) : ''; });
+    var d = V(), list = d.byCategory;
+    var cmp = catPlanHtml(S.acc && d.catPlan ? Object.assign({}, d.catPlan, { note: 'รวมทุกบัญชี' }) : d.catPlan, function (n) { return catOf(n, 'out'); }, function (n) { return S.openCat === 'plan:' + n ? catListHtml(n, true) : ''; });
     if (!list.length) return '<p class="empty">เดือนนี้ยังไม่มีรายจ่าย</p>' + cmp;
     var arcs = donutArcs(list, 40);
     var svg = '<svg width="190" height="190" viewBox="0 0 120 120"><g transform="rotate(-90 60 60)" fill="none" stroke-width="15">' +
@@ -184,8 +209,8 @@
     }).join('') + cmp;
   }
 
-  function catListHtml(name) {
-    var items = catItems(S.data.days, name);
+  function catListHtml(name, allAccounts) {
+    var items = catItems((allAccounts ? S.data : V()).days, name);
     if (!items.length) return '<div class="catlist"><p class="sub">ไม่มีรายจ่ายในหมวดนี้เดือนนี้</p></div>';
     return '<div class="catlist">' + items.map(function (t) {
       var dt = local(t.at);
@@ -401,7 +426,7 @@
   });
   $('prevM').addEventListener('click', function () { S.month = monthShift(S.month, -1); load(); });
   $('nextM').addEventListener('click', function () { S.month = monthShift(S.month, 1); load(); });
-  $('accSel').addEventListener('change', function () { S.acc = this.value; if (S.data) renderHero(); });
+  $('accSel').addEventListener('change', function () { S.acc = this.value; S.openCat = null; S.editId = null; if (S.data) render(); });
   $('bgBtn').addEventListener('click', function () { $('bgFile').click(); });
   $('bgFile').addEventListener('change', function () {
     var f = this.files && this.files[0]; if (!f) return;
